@@ -83,8 +83,9 @@ export function regionAt(x, y) {
   return best ? best.name : 'The Open Sea';
 }
 
-// 14 landmarks. kind drives the drawing in render.js; every one is a place you can
-// stand next to, and discovering one fills the map and pays a pearl.
+// 16 landmarks. kind drives the drawing in render.js; every one is a place you can
+// stand next to, discovering one fills the map, pays a pearl, and unlocks it as a
+// fast-travel point on the full map (click a gold landmark to travel there).
 export const LANDMARKS = [
   { id: 'lighthouse', name: 'Brine Light Lighthouse', kind: 'lighthouse', x: 300, y: 1010 },
   { id: 'market', name: 'Brinemarket Square', kind: 'market', x: 450, y: 1160 },
@@ -100,6 +101,33 @@ export const LANDMARKS = [
   { id: 'shrine', name: 'Shrine of Low Water', kind: 'shrine', x: 880, y: 1420 },
   { id: 'falls', name: 'Saltfall Cascades', kind: 'falls', x: 620, y: 640 },
   { id: 'gate', name: 'Reef Gate', kind: 'gate', x: 1750, y: 900 },
+  { id: 'stable', name: 'Saltmane Stable', kind: 'stable', x: 365, y: 1275 },
+  { id: 'jetty', name: 'Lantern Jetty', kind: 'jetty', x: 1090, y: 1445 },
+];
+
+// 8 villagers who live in the villages, wander their home patch, and each offer
+// one errand (see quests.js ERRANDS). Together with the 6 quest givers above,
+// 14 named people live on the coast; all of them talk with T.
+export const VILLAGERS = [
+  { id: 'bex', name: 'Bex the Baker', x: 430, y: 1205, colour: '#ff8fb2', hat: '#fff3da' },
+  { id: 'tam', name: 'Tam the Netmender', x: 540, y: 1185, colour: '#4ecdc4', hat: '#1d5a56' },
+  { id: 'ilsa', name: 'Ilsa the Lamplighter', x: 350, y: 1090, colour: '#ffd23e', hat: '#8a5a10' },
+  { id: 'roo', name: 'Roo the Marsh Kid', x: 1085, y: 1345, colour: '#a8e063', hat: '#3e6e2e' },
+  { id: 'fen', name: 'Fen the Eel Fisher', x: 990, y: 1390, colour: '#5c8aff', hat: '#26356e' },
+  { id: 'alta', name: 'Alta the Stone Reader', x: 1545, y: 960, colour: '#d8b4fe', hat: '#4a2e6e' },
+  { id: 'jor', name: 'Jor the Ash Smith', x: 2035, y: 1395, colour: '#ff7a5c', hat: '#40241a' },
+  { id: 'mira', name: 'Mira the Miller', x: 2095, y: 575, colour: '#ffe29a', hat: '#7a5a1e' },
+];
+
+// Saltmane, the tide pony at the stable: press H beside her to ride (fast on
+// land and on the surfaced Sunken Road, but she will not swim deep water).
+export const PONY_HOME = { x: 385, y: 1295 };
+
+// 12 tide-wisp haunts: drowned lights that drift at you after dusk (and haunt
+// the ruins by day). Disperse one with the lantern lash (J) to win a tide shard.
+export const WISP_HAUNTS = [
+  [880, 1420], [1180, 700], [1500, 925], [1750, 900], [620, 640], [1440, 385],
+  [1050, 1210], [1985, 1245], [700, 980], [2050, 500], [260, 470], [2240, 1020],
 ];
 
 export const NPCS = [

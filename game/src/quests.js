@@ -54,12 +54,12 @@ export const QUESTS = [
     check: (g) => g.discovered.has('volcano'),
   },
   {
-    id: 'q6', giver: 'wren', title: 'Fourteen Names',
+    id: 'q6', giver: 'wren', title: 'Sixteen Names',
     say: [
       'Wren: "Every landmark on this coast has a name, and names are a kind of map."',
-      'Wren: "Discover 10 of the 14 landmarks. Press M — your map remembers what you find."',
+      'Wren: "Discover 10 of the 16 landmarks. Press M — your map remembers what you find, and gold landmarks are fast-travel points."',
     ],
-    objective: 'Discover 10 of the 14 landmarks (M opens the map)',
+    objective: 'Discover 10 of the 16 landmarks (M map · click gold = fast-travel)',
     target: [2010, 560], reward: 5,
     check: (g) => g.discovered.size >= 10,
   },
@@ -82,7 +82,70 @@ export const SMALL_TALK = {
   maren: 'Maren: "Q lowers, E raises. The coast is a door, and you are the key."',
   tobin: 'Tobin: "Boat\'s yours. F to board, F to step ashore. She floats where you can\'t walk."',
   sella: 'Sella: "Pearls glow where the tide has been. Thirty of them, if you\'re counting."',
-  orun: 'Orun: "Fourteen landmarks, six regions, one bell. That is the whole of it."',
+  orun: 'Orun: "Sixteen landmarks, six regions, one bell. That is the whole of it."',
   pyke: 'Pyke: "When the storm bell rings, get off the water or find a roof."',
   wren: 'Wren: "Click anywhere to set a route. The dashed line never lies."',
 };
+
+// 8 villager errands: side tasks beside the 7-quest chain (15 tasks in all).
+// Talk to the villager (T) to take one; the tracker and route line point at it,
+// and talking to them again once the check passes collects the pearl reward.
+// One errand at a time, so the route always means one clear thing.
+export const ERRANDS = [
+  {
+    id: 'e-bex', giver: 'bex', title: "Bex's Warm Rolls",
+    say: 'Bex: "Tobin at the harbour never eats. Take him these rolls — he is down by the boats."',
+    objective: 'Errand: carry Bex\'s rolls to Tobin at Lowtide Harbour',
+    target: [575, 1225], reward: 2,
+    check: (g) => Math.hypot(g.player.x - 575, g.player.y - 1225) < 110,
+  },
+  {
+    id: 'e-tam', giver: 'tam', title: "Tam's Lost Net",
+    say: 'Tam: "My best net snagged on the Wreck of the Gullwing. Fetch it and the pearls are yours."',
+    objective: 'Errand: fetch Tam\'s net from the Wreck of the Gullwing',
+    target: [1180, 700], reward: 3,
+    check: (g) => g.discovered.has('wreck'),
+  },
+  {
+    id: 'e-ilsa', giver: 'ilsa', title: "Ilsa's Lanterns",
+    say: 'Ilsa: "Night is coming and the coast needs its lights. Stand by my lighthouse after dusk so I can see it lit."',
+    objective: 'Errand: be at Brine Light Lighthouse after dusk (day/night cycle)',
+    target: [300, 1010], reward: 3,
+    check: (g) => g.dayPhase > 0.58 && Math.hypot(g.player.x - 300, g.player.y - 1010) < 170,
+  },
+  {
+    id: 'e-roo', giver: 'roo', title: "Roo's Shiny Shards",
+    say: 'Roo: "The tide-wisps drop shiny shards when you whack them with your lantern. J! Bring me two!"',
+    objective: 'Errand: disperse tide-wisps with J and collect 2 tide shards',
+    target: [1050, 1210], reward: 3,
+    check: (g) => g.shards >= 2,
+  },
+  {
+    id: 'e-fen', giver: 'fen', title: "Fen's Deep Catch",
+    say: 'Fen: "Eels bite when the sea is high over the marsh. Raise the tide past +10 and I will share the catch."',
+    objective: 'Errand: raise the tide past +10 over Gullmarsh (E)',
+    target: [1050, 1320], reward: 2,
+    check: (g) => g.tide >= 10,
+  },
+  {
+    id: 'e-alta', giver: 'alta', title: "Alta's Rubbing",
+    say: 'Alta: "The Frostfall stones keep the old tide tables. Go read them for me — north, past Pinewatch."',
+    objective: 'Errand: read the Frostfall Standing Stones for Alta',
+    target: [1440, 385], reward: 4,
+    check: (g) => g.discovered.has('frostfall'),
+  },
+  {
+    id: 'e-jor', giver: 'jor', title: "Jor's Bell Metal",
+    say: 'Jor: "Good bell metal sleeps under the Reef Gate. Sail through it at high tide and mark the spot."',
+    objective: 'Errand: sail through the Reef Gate at high tide for Jor',
+    target: [1750, 900], reward: 4,
+    check: (g) => g.flags.sailedGate,
+  },
+  {
+    id: 'e-mira', giver: 'mira', title: "Mira's Flour Run",
+    say: 'Mira: "Saltmane the pony loves a run. Ride her (H at the stable) and bring my flour to Brinemarket Square."',
+    objective: 'Errand: ride Saltmane the pony (H) to Brinemarket Square',
+    target: [450, 1160], reward: 3,
+    check: (g) => g.riding && Math.hypot(g.player.x - 450, g.player.y - 1160) < 130,
+  },
+];

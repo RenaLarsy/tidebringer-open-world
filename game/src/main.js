@@ -1,13 +1,16 @@
 // main.js — TIDEBRINGER game loop and systems.
 // You are the Tidebringer: the sea level itself is your tool. Lower it to walk the
 // Sunken Road and drain ruins; raise it to sail over reefs and flood gates open.
-// Walk or sail a 2400x1800 coast of 6 regions, 14 landmarks, 7 quests, 30 pearls,
-// through day, dusk and storms, and ring the Great Tide Bell.
+// Cross a 2400x1800 coast of 6 regions and 16 landmarks on foot, by boat, or on
+// Saltmane the pony; help 14 named people through 7 quests and 8 villager
+// errands; gather 30 tide pearls; disperse 12 tide-wisps with your lantern for
+// shards; fast-travel between discovered landmarks; and ring the Great Tide
+// Bell — through dawn, golden hour, lantern-lit night, rain, fog and storms.
 
-import { heightAt, isWater, distToRoad, regionAt, LANDMARKS, NPCS, PEARLS, TIDE_MIN, TIDE_MAX } from './world.js';
-import { QUESTS, SMALL_TALK } from './quests.js';
-import { makeProjector, drawSky, drawTerrain, drawRoute, drawWorldObjects, drawWeather } from './render.js';
-import { drawHud } from './hud.js';
+import { heightAt, isWater, distToRoad, regionAt, LANDMARKS, NPCS, VILLAGERS, WISP_HAUNTS, PONY_HOME, PEARLS, TIDE_MIN, TIDE_MAX, WORLD_W, WORLD_H } from './world.js';
+import { QUESTS, ERRANDS, SMALL_TALK } from './quests.js';
+import { makeProjector, drawSky, drawTerrain, drawRoute, drawWorldObjects, drawNight, drawWeather, nightFactor } from './render.js';
+import { drawHud, fullMapRect } from './hud.js';
 import { startAudio, setSurfLevel, chime, pearlSound, questSound, stormBell, greatBell, splash } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -32,7 +35,15 @@ const g = {
   cam: { x: 470, y: 1155, zoom: 0.92 },
   heading: 0,
   hp: 100, stamina: 100,
-  pearls: 0,
+  pearls: 0, shards: 0, lashAt: -99,
+  // villagers wander a small patch around home; wisps haunt their ruins;
+  // Saltmane waits at the stable until ridden (H)
+  villagers: VILLAGERS.map((v, i) => ({ ...v, homeX: v.x, homeY: v.y, walkPhase: i * 1.7, facing: 1, wanderT: i * 0.9 })),
+  wisps: WISP_HAUNTS.map(([x, y], i) => ({ x, y, homeX: x, homeY: y, hp: 2, alive: true, seed: i * 2.39, respawnAt: 0 })),
+  pony: { x: PONY_HOME.x, y: PONY_HOME.y, facing: 1, gallop: 0 },
+  riding: false,
+  errand: null, errandReady: false, errandsDone: new Set(),
+  weather: 'calm', weatherIn: 55,
   discovered: new Set(), regionsSeen: new Set(['Brinemarket']),
   questIndex: 0, quest: QUESTS[0], questAccepted: false,
   objectiveText: 'Talk to Maren the Tidekeeper (T) in Brinemarket',
@@ -69,6 +80,8 @@ window.addEventListener('keydown', (e) => {
   g.keys.add(k);
   if (k === 'm') g.mapOpen = !g.mapOpen;
   if (k === 'f') toggleBoat();
+  if (k === 'h') togglePony();
+  if (k === 'j' || k === 'x') lanternLash();
   if (k === 't' || k === 'enter') advanceTalk();
   if (k === ' ' && !g.sailing) { g.player.jump = 1; e.preventDefault(); }
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
@@ -76,6 +89,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => g.keys.delete(e.key.toLowerCase()));
 canvas.addEventListener('pointerdown', (e) => {
   startAudio();
+  if (g.mapOpen) { fastTravelClick(e.clientX, e.clientY); return; }
   if (g.dialogue) { advanceTalk(); return; }
   // click sets a route waypoint in world space (inverse of the projector, flat)
   const wx = g.cam.x + (e.clientX - W / 2) / g.cam.zoom;
@@ -108,6 +122,78 @@ function toggleBoat() {
   }
 }
 
+function togglePony() {
+  if (g.sailing) { toast('🐴 Saltmane cannot board the boat — step ashore first (F)'); return; }
+  if (g.riding) {
+    g.riding = false;
+    g.player.x = g.pony.x + 34; g.player.y = g.pony.y + 10;
+    toast('🐴 You slide down. H rides Saltmane again');
+    return;
+  }
+  if (Math.hypot(g.player.x - g.pony.x, g.player.y - g.pony.y) < 130) {
+    g.riding = true;
+    g.player.x = g.pony.x; g.player.y = g.pony.y;
+    toast('🐴 Riding Saltmane! Fast on land & the Sunken Road · H dismounts');
+    chime();
+  } else {
+    toast('🐴 Saltmane waits at Saltmane Stable — route set');
+    g.routeTarget = [g.pony.x, g.pony.y];
+  }
+}
+
+// Lantern lash (J): swing your lantern; wisps in reach take a hit, two hits
+// disperse one into a tide shard. Also the honest answer to "combat" here:
+// no swords on this coast, just light against drowned light.
+function lanternLash() {
+  if (g.sailing) { toast('🏮 Hands on the tiller — lash wisps from shore or saddle'); return; }
+  if (g.time - g.lashAt < 0.45) return;
+  g.lashAt = g.time;
+  splash();
+  let hit = 0;
+  for (const wisp of g.wisps) {
+    if (!wisp.alive) continue;
+    if (Math.hypot(wisp.x - g.player.x, wisp.y - g.player.y) < 150) {
+      hit++;
+      wisp.hp--;
+      // knock the wisp back from the light
+      const dx = wisp.x - g.player.x, dy = wisp.y - g.player.y;
+      const d = Math.hypot(dx, dy) || 1;
+      wisp.x += (dx / d) * 70; wisp.y += (dy / d) * 70;
+      if (wisp.hp <= 0) {
+        wisp.alive = false; wisp.respawnAt = g.time + 75;
+        g.shards++;
+        toast(`🔷 Tide-wisp dispersed! +1 tide shard (${g.shards})`);
+        pearlSound();
+      } else toast('🏮 The wisp cracks — one more lash (J)!');
+    }
+  }
+  if (!hit && Math.random() < 0.5) toast('🏮 Your lantern swings. Wisps haunt ruins & reefs — J disperses them');
+}
+
+// Fast-travel: with the full map open, clicking a discovered (gold) landmark
+// carries you there — the coast remembers where you have been. The boat and
+// pony stay where you left them; undiscovered ? marks cannot be travelled to.
+function fastTravelClick(clientX, clientY) {
+  const { mx, my, mw, mh } = fullMapRect(W, H);
+  const wx = ((clientX - mx) / mw) * WORLD_W;
+  const wy = ((clientY - my) / mh) * WORLD_H;
+  let best = null, bd = 130;
+  for (const lm of LANDMARKS) {
+    if (!g.discovered.has(lm.id)) continue;
+    const d = Math.hypot(wx - lm.x, wy - lm.y);
+    if (d < bd) { bd = d; best = lm; }
+  }
+  if (!best) { toast('🗺️ Fast-travel needs a gold landmark — discover it first, then click it'); return; }
+  if (g.sailing) g.sailing = false;
+  g.riding = false;
+  g.player.x = best.x + 36; g.player.y = best.y + 44;
+  g.cam.x = g.player.x; g.cam.y = g.player.y;
+  g.mapOpen = false;
+  banner(best.name, '⚡ Fast-travelled · the coast remembers you');
+  toast(`⚡ Fast-travel: ${best.name}`);
+  chime();
+}
+
 function advanceTalk() {
   if (g.won && g.showWin) { g.showWin = false; return; }
   if (g.dialogueQueue.length) {
@@ -116,21 +202,44 @@ function advanceTalk() {
     return;
   }
   if (g.dialogue) { g.dialogue = null; return; }
-  // start a conversation with the nearest NPC
+  // start a conversation with the nearest person: quest givers and villagers
   const p = g.sailing ? g.boat : g.player;
-  let best = null, bd = 130;
-  for (const npc of NPCS) {
+  let best = null, bd = 140;
+  for (const npc of [...NPCS, ...g.villagers]) {
     const d = Math.hypot(p.x - npc.x, p.y - npc.y);
     if (d < bd) { bd = d; best = npc; }
   }
   if (!best) { toast('💬 Nobody in earshot — walk up to someone and press T'); return; }
-  if (!g.won && !g.questAccepted && g.quest.giver === best.id) {
+  const errand = ERRANDS.find((e) => e.giver === best.id);
+  if (errand && g.errand && g.errand.id === errand.id && g.errandReady) {
+    // hand in a finished errand and collect the reward
+    g.pearls = Math.min(30, g.pearls + errand.reward);
+    g.errandsDone.add(best.id);
+    g.dialogueQueue = [`${best.name.split(' ')[0]}: "You did it! Take these pearls — the coast is kinder with you on it."`];
+    toast(`✉️ Errand complete: ${errand.title} (+${errand.reward} pearls) · ${g.errandsDone.size}/8`);
+    questSound();
+    g.errand = null; g.errandReady = false;
+    setObjective();
+  } else if (errand && !g.errand && !g.errandsDone.has(best.id)) {
+    g.errand = errand; g.errandReady = false;
+    g.dialogueQueue = [errand.say];
+    toast(`✉️ Errand accepted: ${errand.title}`);
+    chime();
+    g.routeTarget = errand.target;
+  } else if (errand && g.errand && g.errand.id === errand.id) {
+    g.dialogueQueue = [`${best.name.split(' ')[0]}: "Still on it? ${errand.objective.replace('Errand: ', '')} — follow the gold route."`];
+    g.routeTarget = errand.target;
+  } else if (!g.won && !g.questAccepted && g.quest && g.quest.giver === best.id) {
     g.dialogueQueue = [...g.quest.say];
     g.questAccepted = true;
     toast(`📜 Quest accepted: ${g.quest.title}`);
     chime(); setObjective();
+  } else if (errand && g.errandsDone.has(best.id)) {
+    g.dialogueQueue = [`${best.name.split(' ')[0]}: "Thanks again for your help, Tidebringer. Mind the wisps after dusk — J, remember?"`];
+  } else if (errand && g.errand) {
+    g.dialogueQueue = [`${best.name.split(' ')[0]}: "Finish ${g.errand.title} first, then I have work for you too."`];
   } else {
-    g.dialogueQueue = [SMALL_TALK[best.id]];
+    g.dialogueQueue = [SMALL_TALK[best.id] || `${best.name}: "Fine day on the Drowned Coast."`];
   }
   advanceTalk();
 }
@@ -150,7 +259,17 @@ function sailable(x, y) {
 
 function update(dt) {
   g.time += dt; g.elapsed += dt;
-  g.dayPhase = (g.dayPhase + dt / 240) % 1;                     // 4-minute day
+  g.dayPhase = (g.dayPhase + dt / 300) % 1;                     // 5-minute day/night
+  // weather rotates calm -> breeze -> rain -> fog; storms override on their timer
+  g.weatherIn -= dt;
+  if (g.weatherIn <= 0) {
+    const cycle = ['calm', 'breeze', 'calm', 'rain', 'fog', 'breeze'];
+    g.weather = cycle[(cycle.indexOf(g.weather) + 1 + Math.floor(Math.random() * 2)) % cycle.length];
+    g.weatherIn = 45 + Math.random() * 35;
+    if (g.weather === 'breeze') toast('🍃 A sea breeze picks up — sailing is faster');
+    if (g.weather === 'rain') toast('🌧️ Rain over the coast');
+    if (g.weather === 'fog') toast('🌫️ Sea fog rolls in — landmarks hide, lanterns matter');
+  }
   // tide eases toward its target so floods and drains are visible events
   const tideKeys = (g.keys.has('e') ? 1 : 0) - (g.keys.has('q') ? 1 : 0);
   if (tideKeys) g.tideTarget = Math.max(TIDE_MIN, Math.min(TIDE_MAX, g.tideTarget + tideKeys * dt * 7));
@@ -176,7 +295,8 @@ function update(dt) {
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       b.angle += Math.max(-dt * 2.4, Math.min(dt * 2.4, diff));
-      b.speed = Math.min(265, b.speed + dt * 190);
+      const topSpeed = g.weather === 'breeze' ? 335 : 265;   // breeze fills the sail
+      b.speed = Math.min(topSpeed, b.speed + dt * (g.weather === 'breeze' ? 240 : 190));
     } else b.speed = Math.max(0, b.speed - dt * 120);
     const wind = g.storm > 0 ? 46 : 0;
     const nx = b.x + (Math.cos(b.angle) * b.speed + wind) * dt;
@@ -191,16 +311,20 @@ function update(dt) {
     const p = g.player;
     const sprint = (g.keys.has('shift')) && g.stamina > 2;
     const slope = Math.max(0, heightAt(p.x + mx * 26, p.y + my * 26) - heightAt(p.x, p.y));
-    const speed = (sprint ? 252 : 168) / (1 + slope * 0.06);
+    // Saltmane gallops faster than sprinting and barely tires you, but she
+    // still refuses deep water — the boat and the tide keep their jobs
+    const speed = (g.riding ? 318 : sprint ? 252 : 168) / (1 + slope * (g.riding ? 0.03 : 0.06));
     if (moving) {
       const nx = p.x + mx * speed * dt, ny = p.y + my * speed * dt;
       if (walkable(nx, ny)) { p.x = nx; p.y = ny; }
       else if (walkable(nx, p.y)) p.x = nx;
       else if (walkable(p.x, ny)) p.y = ny;
-      else if (Math.random() < dt * 2) toast('🌊 Deep water — lower the tide (Q), find the road, or take the boat (F)');
+      else if (Math.random() < dt * 2) toast(g.riding
+        ? '🐴 Saltmane balks at deep water — lower the tide (Q) or take the boat (F)'
+        : '🌊 Deep water — lower the tide (Q), find the road, or take the boat (F)');
       p.walkPhase += dt * (sprint ? 13 : 9.5);
       if (mx) p.facing = mx > 0 ? 1 : -1;
-      g.stamina = Math.max(0, g.stamina - (sprint ? dt * 17 : dt * 2));
+      g.stamina = Math.max(0, g.stamina - (g.riding ? dt * 2.5 : sprint ? dt * 17 : dt * 2));
       if (isWater(p.x, p.y, g.tide) && heightAt(p.x, p.y) < g.tide - 3.4) hurt(dt * 6, 'deep');
     } else g.stamina = Math.min(100, g.stamina + dt * 15);
     if (p.jump > 0) p.jump = Math.max(0, p.jump - dt * 2.6);
@@ -210,6 +334,64 @@ function update(dt) {
   const focus = g.sailing ? g.boat : g.player;
   g.cam.x += (focus.x - g.cam.x) * Math.min(1, dt * 3.4);
   g.cam.y += (focus.y - g.cam.y) * Math.min(1, dt * 3.4);
+
+  // pony follows the rider exactly; left alone she grazes near where she stands
+  if (g.riding) {
+    g.pony.x = g.player.x; g.pony.y = g.player.y;
+    g.pony.facing = g.player.facing;
+    if (moving) g.pony.gallop += dt * 11;
+  } else {
+    g.pony.gallop += dt * 1.2; // idle tail-swish pace
+  }
+
+  // villagers wander their home patch on slow deterministic loops
+  for (const v of g.villagers) {
+    v.wanderT += dt * 0.16;
+    const tx = v.homeX + Math.sin(v.wanderT * 1.3 + v.homeY) * 52;
+    const ty = v.homeY + Math.cos(v.wanderT + v.homeX * 0.01) * 38;
+    const dx = tx - v.x, dy = ty - v.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 6 && walkable(v.x + (dx / d) * 34 * dt, v.y + (dy / d) * 34 * dt)) {
+      v.x += (dx / d) * 34 * dt; v.y += (dy / d) * 34 * dt;
+      v.walkPhase += dt * 7;
+      if (Math.abs(dx) > 4) v.facing = dx > 0 ? 1 : -1;
+    }
+  }
+
+  // tide-wisps: orbit their haunt by day, drift hungrily at you after dusk;
+  // a touch chills (damage), your lantern lash (J) disperses them for shards
+  const nf = nightFactor(g.dayPhase);
+  for (const wisp of g.wisps) {
+    if (!wisp.alive) {
+      if (g.time >= wisp.respawnAt) { wisp.alive = true; wisp.hp = 2; wisp.x = wisp.homeX; wisp.y = wisp.homeY; }
+      continue;
+    }
+    const dx = focus.x - wisp.x, dy = focus.y - wisp.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 430 && (nf > 0.25 || d < 210)) {
+      const sp = 52 + nf * 46;
+      wisp.x += (dx / (d || 1)) * sp * dt + Math.sin(g.time * 2.6 + wisp.seed) * 22 * dt;
+      wisp.y += (dy / (d || 1)) * sp * dt + Math.cos(g.time * 2.2 + wisp.seed) * 22 * dt;
+      if (d < 44 && !g.sailing) {
+        hurt(7, 'wisp');
+        wisp.x -= (dx / (d || 1)) * 120; wisp.y -= (dy / (d || 1)) * 120;
+      }
+    } else {
+      // slow orbit around the haunt so the ruins always feel haunted
+      const a = g.time * 0.35 + wisp.seed;
+      wisp.x += (wisp.homeX + Math.cos(a) * 56 - wisp.x) * dt * 0.8;
+      wisp.y += (wisp.homeY + Math.sin(a) * 40 - wisp.y) * dt * 0.8;
+    }
+  }
+
+  // errand progress: when the check passes, route back to the villager
+  if (g.errand && !g.errandReady && g.errand.check(g)) {
+    g.errandReady = true;
+    const giver = g.villagers.find((v) => v.id === g.errand.giver);
+    if (giver) g.routeTarget = [giver.x, giver.y];
+    toast(`✉️ Errand done: ${g.errand.title} — talk to ${giver ? giver.name : 'them'} (T) for your pearls`);
+    chime();
+  }
 
   // region discovery
   const region = regionAt(focus.x, focus.y);
@@ -226,7 +408,7 @@ function update(dt) {
   for (const lm of LANDMARKS) {
     if (!g.discovered.has(lm.id) && Math.hypot(focus.x - lm.x, focus.y - lm.y) < 150) {
       g.discovered.add(lm.id);
-      toast(`📍 Landmark discovered: ${lm.name} (${g.discovered.size}/14) +1 pearl`);
+      toast(`📍 Landmark discovered: ${lm.name} (${g.discovered.size}/16) +1 pearl · fast-travel unlocked`);
       g.pearls = Math.min(30, g.pearls + 1);
       chime();
       if (lm.id === 'gate' && g.sailing && g.tide >= 11) g.flags.sailedGate = true;
@@ -267,10 +449,12 @@ function hurt(amount, why) {
   g.hp -= amount;
   if (g.time > hurtCooldown) {
     hurtCooldown = g.time + 4;
-    toast(why === 'storm' ? '⛈️ The storm batters you — make for shore!' : '🌊 You are drowning — lower the tide or swim back!');
+    toast(why === 'storm' ? '⛈️ The storm batters you — make for shore!'
+      : why === 'wisp' ? '👻 A tide-wisp chills you — disperse it with your lantern (J)!'
+      : '🌊 You are drowning — lower the tide or swim back!');
   }
   if (g.hp <= 0) {
-    g.hp = 100; g.sailing = false;
+    g.hp = 100; g.sailing = false; g.riding = false;
     g.player.x = 470; g.player.y = 1155;
     g.cam.x = 470; g.cam.y = 1155;
     banner('Brinemarket', 'Maren fished you out. The tide forgives.');
@@ -297,61 +481,84 @@ function completeQuest() {
 // ---------- screenshot presets: real game states, posed for the camera ----------
 function poseShot(name) {
   if (name === 'cover') {
-    // hero framing: village + lighthouse + harbour + boat + sunken road at low tide
-    g.tide = g.tideTarget = 0; g.dayPhase = 0.16;
-    g.player.x = 705; g.player.y = 975; g.player.facing = 1;
-    g.boat.x = 725; g.boat.y = 1435; g.boat.angle = -0.6;
-    g.cam.x = 585; g.cam.y = 1105; g.cam.zoom = 0.8;
+    // hero framing at golden hour: riding Saltmane down the surfaced Sunken
+    // Road, lighthouse + village + villagers + harbour + boat + a tide-wisp
+    // all in frame, route line running ahead to the Whalebone Arch
+    g.tide = g.tideTarget = 0; g.dayPhase = 0.585; g.weather = 'breeze';
+    g.riding = true;
+    g.player.x = 655; g.player.y = 1035; g.player.facing = 1;
+    g.pony.x = 655; g.pony.y = 1035; g.pony.facing = 1; g.pony.gallop = 2.1;
+    g.boat.x = 720; g.boat.y = 1420; g.boat.angle = -0.6;
+    g.cam.x = 545; g.cam.y = 1115; g.cam.zoom = 0.94;
     g.questIndex = 1; g.quest = QUESTS[1]; g.questAccepted = true;
-    g.pearls = 7; g.hp = 100;
-    ['lighthouse', 'market', 'harbour'].forEach((id) => g.discovered.add(id));
+    g.errand = ERRANDS[7]; // Mira's flour run — the reason for the pony
+    g.pearls = 9; g.shards = 3; g.hp = 100;
+    ['lighthouse', 'market', 'harbour', 'stable'].forEach((id) => g.discovered.add(id));
     g.routeTarget = [1050, 1210];
     g.objectiveText = QUESTS[1].objective;
-    g.banner = 'Brinemarket'; g.bannerSub = 'Lower the sea · walk the Sunken Road'; g.bannerAt = 0;
-    g.heading = 90;
+    g.banner = ''; g.heading = 90;
   } else if (name === 'map') {
-    g.tide = g.tideTarget = 2; g.dayPhase = 0.3;
-    g.player.x = 1180; g.player.y = 860; g.boat.x = 1130; g.boat.y = 920;
-    g.cam.x = 1180; g.cam.y = 860; g.cam.zoom = 0.8;
-    g.questIndex = 3; g.quest = QUESTS[3]; g.questAccepted = true;
-    g.pearls = 14;
-    ['lighthouse', 'market', 'harbour', 'arch', 'crown', 'wreck', 'shrine'].forEach((id) => g.discovered.add(id));
-    g.routeTarget = [1750, 900];
-    g.objectiveText = QUESTS[3].objective;
-    g.mapOpen = true; g.heading = 90;
+    // full map: route line, gold fast-travel landmarks, villagers, pony, wisps
+    g.tide = g.tideTarget = 2; g.dayPhase = 0.3; g.weather = 'calm';
+    g.player.x = 1500; g.player.y = 1010; g.boat.x = 1360; g.boat.y = 1120;
+    g.pony.x = 1435; g.pony.y = 1085;
+    g.cam.x = 1500; g.cam.y = 1010; g.cam.zoom = 0.8;
+    g.questIndex = 5; g.quest = QUESTS[5]; g.questAccepted = true;
+    g.errand = ERRANDS[5]; // Alta's rubbing, up at Frostfall
+    g.pearls = 17; g.shards = 5;
+    ['lighthouse', 'market', 'harbour', 'stable', 'arch', 'crown', 'bell', 'wreck', 'shrine', 'jetty', 'gate']
+      .forEach((id) => g.discovered.add(id));
+    g.routeTarget = [1440, 385];
+    g.objectiveText = QUESTS[5].objective;
+    g.mapOpen = true; g.heading = 0;
   } else if (name === 'vehicle') {
-    // sailing at high tide toward the Reef Gate, volcano + Crown in frame
-    g.tide = g.tideTarget = 13; g.dayPhase = 0.52;
+    // sailing at dusk on a raised sea toward the Reef Gate: stern lantern lit,
+    // breeze in the sail, wisps over the reef, volcano + Crown in frame
+    g.tide = g.tideTarget = 13; g.dayPhase = 0.63; g.weather = 'breeze';
     g.sailing = true;
-    g.boat.x = 1620; g.boat.y = 1290; g.boat.angle = -0.7; g.boat.speed = 200;
+    g.boat.x = 1615; g.boat.y = 1275; g.boat.angle = -0.7; g.boat.speed = 290;
     g.player.x = g.boat.x; g.player.y = g.boat.y;
-    g.cam.x = 1700; g.cam.y = 1200; g.cam.zoom = 0.88;
+    g.pony.x = 1905; g.pony.y = 1420;
+    g.cam.x = 1705; g.cam.y = 1195; g.cam.zoom = 0.9;
     g.questIndex = 3; g.quest = QUESTS[3]; g.questAccepted = true;
-    g.pearls = 16;
-    ['lighthouse', 'market', 'harbour', 'arch', 'crown', 'bell', 'wreck'].forEach((id) => g.discovered.add(id));
+    g.errand = ERRANDS[6]; // Jor's bell metal, through the gate
+    g.pearls = 19; g.shards = 6;
+    ['lighthouse', 'market', 'harbour', 'stable', 'arch', 'crown', 'bell', 'wreck', 'jetty']
+      .forEach((id) => g.discovered.add(id));
     g.routeTarget = [1750, 900];
     g.objectiveText = QUESTS[3].objective;
-    g.banner = 'Emberpeak'; g.bannerSub = 'High tide +13m · sail over the reef'; g.bannerAt = 0;
-    g.heading = 80;
+    g.banner = ''; g.heading = 80;
+    g.toast = '⛵ Sailing the raised sea (+13m) — breeze in the sail, lantern lit';
   } else if (name === 'quest') {
-    // dialogue + quest at the Great Tide Bell, ruins and route in frame
-    g.tide = g.tideTarget = 8; g.dayPhase = 0.42;
-    g.player.x = 1462; g.player.y = 1032; g.player.facing = 1;
-    g.boat.x = 1360; g.boat.y = 1120; g.boat.angle = 0.4;
-    g.cam.x = 1490; g.cam.y = 1000; g.cam.zoom = 0.86;
+    // night at the Great Tide Bell: lantern glow, fireflies, wisps closing in,
+    // Orun + Alta beside you, dialogue open, lantern lash mid-swing
+    g.tide = g.tideTarget = 9; g.dayPhase = 0.8; g.weather = 'calm';
+    g.player.x = 1452; g.player.y = 1042; g.player.facing = 1;
+    g.boat.x = 1345; g.boat.y = 1135; g.boat.angle = 0.4;
+    g.pony.x = 1352; g.pony.y = 1118; g.pony.facing = 1;
+    g.cam.x = 1495; g.cam.y = 1005; g.cam.zoom = 0.9;
     g.questIndex = 6; g.quest = QUESTS[6]; g.questAccepted = true;
-    g.pearls = 24;
-    LANDMARKS.slice(0, 11).forEach((lm) => g.discovered.add(lm.id));
+    g.errand = ERRANDS[3]; // Roo's shiny shards
+    g.errandsDone.add('bex'); g.errandsDone.add('tam');
+    g.pearls = 26; g.shards = 8;
+    LANDMARKS.slice(0, 13).forEach((lm) => g.discovered.add(lm.id));
     g.routeTarget = [1505, 1055];
     g.objectiveText = QUESTS[6].objective;
+    // Alta has come up to the bell; two wisps drift in from the ruins
+    const alta = g.villagers.find((v) => v.id === 'alta');
+    alta.x = 1575; alta.y = 1085; alta.facing = -1;
+    g.wisps[2].x = 1635; g.wisps[2].y = 985;   // crown haunt, closing in
+    g.wisps[2].hp = 1;                          // cracked by the lash
     g.dialogue = {
       name: 'Orun the Bellwright',
-      line: 'Orun: "Stand at the Great Tide Bell, raise the tide to its crest with E, and ring it. End the drowning years."',
-      hint: 'T / click — close · Quest 7/7',
+      line: 'Orun: "Stand at the Great Tide Bell, raise the tide to its crest with E, and ring it. Mind the wisps — J, lantern out!"',
+      hint: 'T / click — close · Quest 7/7 · errands 2/8 done',
     };
-    g.heading = 120;
+    g.banner = ''; g.heading = 120;
   }
   g.time = 2.2; if (g.banner) g.bannerAt = g.time - 0.25;
+  if (g.toast) g.toastAt = g.time - 0.3;
+  if (name === 'quest') g.lashAt = g.time - 0.12; // freeze the lash mid-arc
   // freeze a lively frame: waves, sail, windmill, beacon all mid-motion
 }
 if (shot) poseShot(shot);
@@ -368,6 +575,7 @@ function frame(now) {
   drawTerrain(ctx, g, W, H, project);
   drawRoute(ctx, g, project);
   drawWorldObjects(ctx, g, W, H, project);
+  drawNight(ctx, g, W, H, project);
   drawWeather(ctx, g, W, H);
   drawHud(ctx, g, W, H);
   requestAnimationFrame(frame);

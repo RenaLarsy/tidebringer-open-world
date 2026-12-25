@@ -20,6 +20,22 @@ function lerpColour(a, b, t) {
   return `rgb(${pa.map((v, i) => Math.round(v + (pb[i] - v) * t)).join(',')})`;
 }
 
+// How dark it is: 0 in full day, 1 in deep night. Drives the night overlay,
+// lantern glow, stars, and when tide-wisps grow bold.
+export function nightFactor(phase) {
+  if (phase < 0.52) return 0;
+  if (phase < 0.72) return (phase - 0.52) / 0.2;        // dusk falls
+  if (phase < 0.94) return 1;                            // deep night
+  return Math.max(0, 1 - (phase - 0.94) / 0.06);         // dawn breaks
+}
+export function clockLabel(phase) {
+  if (phase < 0.1) return '🌅 Dawn';
+  if (phase < 0.42) return '☀️ Day';
+  if (phase < 0.58) return '🌇 Golden hour';
+  if (phase < 0.72) return '🌆 Dusk';
+  return '🌙 Night';
+}
+
 // dayPhase 0..1 (0 dawn, 0.5 dusk-ish, 1 night). Returns sky + light tint.
 export function skyPalette(phase) {
   const stops = [
@@ -52,6 +68,24 @@ export function drawSky(ctx, g, W, H) {
   glow.addColorStop(1, 'rgba(255,205,110,0)');
   ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(sx, sy, 130, 0, 7); ctx.fill();
   ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(sx, sy, 26, 0, 7); ctx.fill();
+  // stars and a crescent moon fade in as night falls
+  const nf = nightFactor(g.dayPhase);
+  if (nf > 0.05 && g.storm <= 0) {
+    for (let i = 0; i < 90; i++) {
+      const px = ((i * 197.3) % W), py = ((i * 89.7) % (H * 0.42));
+      const tw = 0.45 + 0.55 * Math.abs(Math.sin(g.time * 1.7 + i * 2.3));
+      ctx.fillStyle = `rgba(255,248,220,${nf * tw})`;
+      ctx.beginPath(); ctx.arc(px, py, i % 7 === 0 ? 2.1 : 1.2, 0, 7); ctx.fill();
+    }
+    const mx = W * 0.82, my = H * 0.13;
+    const mGlow = ctx.createRadialGradient(mx, my, 4, mx, my, 90);
+    mGlow.addColorStop(0, `rgba(220,232,255,${0.5 * nf})`); mGlow.addColorStop(1, 'rgba(220,232,255,0)');
+    ctx.fillStyle = mGlow; ctx.beginPath(); ctx.arc(mx, my, 90, 0, 7); ctx.fill();
+    ctx.fillStyle = `rgba(244,248,255,${nf})`;
+    ctx.beginPath(); ctx.arc(mx, my, 21, 0, 7); ctx.fill();
+    ctx.fillStyle = skyPalette(g.dayPhase).top;
+    ctx.beginPath(); ctx.arc(mx + 10, my - 5, 18, 0, 7); ctx.fill();
+  }
   // distant headlands, parallax against the camera
   ctx.fillStyle = 'rgba(70,110,140,0.45)';
   ctx.beginPath(); ctx.moveTo(0, H * 0.40);
@@ -284,10 +318,83 @@ export function drawBoat(ctx, g, sx, sy, s, angle) {
   ctx.beginPath(); ctx.moveTo(4, -52); ctx.quadraticCurveTo(24, -40, 5, -26); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#2e7d9e';
   ctx.beginPath(); ctx.moveTo(0, -62); ctx.quadraticCurveTo(-24, -42, -2, -14); ctx.closePath(); ctx.fill();
+  // stern lantern, lit at dusk and night
+  const nf = nightFactor(g.dayPhase);
+  if (nf > 0.03) {
+    const lg = ctx.createRadialGradient(-32, -22, 2, -32, -22, 44);
+    lg.addColorStop(0, `rgba(255,214,120,${0.85 * nf})`); lg.addColorStop(1, 'rgba(255,214,120,0)');
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(-32, -22, 44, 0, 7); ctx.fill();
+  }
+  ctx.strokeStyle = '#5a3d1e'; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.moveTo(-30, -6); ctx.lineTo(-32, -26); ctx.stroke();
+  ctx.fillStyle = '#ffd23e'; ctx.beginPath(); ctx.arc(-32, -21, 5, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#8a5a10'; ctx.lineWidth = 1.6; ctx.stroke();
   // pennant
   ctx.fillStyle = '#ffd23e';
   ctx.beginPath(); ctx.moveTo(2, -66); ctx.lineTo(20, -61 + Math.sin(g.time * 6) * 2); ctx.lineTo(2, -56); ctx.closePath(); ctx.fill();
   ctx.restore();
+}
+
+// Saltmane the tide pony: a sturdy little horse with a seaweed-green mane.
+// gallop is her leg phase; rider draws the hero in the saddle.
+export function drawPony(ctx, sx, sy, s, facing, gallop, rider) {
+  shadow(ctx, sx, sy, 26 * s);
+  ctx.save(); ctx.translate(sx, sy); ctx.scale(facing * s, s);
+  const leg = Math.sin(gallop) * 9;
+  ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  for (const [lx, ph] of [[-16, 0], [-11, Math.PI], [14, Math.PI], [19, 0]]) {
+    ctx.beginPath(); ctx.moveTo(lx, -18);
+    ctx.lineTo(lx + Math.sin(gallop + ph) * 8, -2 - Math.max(0, Math.cos(gallop + ph)) * 4); ctx.stroke();
+  }
+  void leg;
+  // body
+  ctx.fillStyle = '#a8763e';
+  ctx.beginPath(); ctx.ellipse(0, -26, 27, 14, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.beginPath(); ctx.ellipse(-3, -32, 20, 8, 0, 0, 7); ctx.fill();
+  // neck + head
+  ctx.fillStyle = '#a8763e';
+  ctx.beginPath(); ctx.moveTo(16, -34); ctx.lineTo(34, -52); ctx.lineTo(44, -46); ctx.lineTo(30, -26); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(42, -47, 11, 6.5, 0.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#8a5f30'; ctx.beginPath(); ctx.ellipse(50, -43, 5, 4, 0.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#26313d'; ctx.beginPath(); ctx.arc(38, -50, 1.8, 0, 7); ctx.fill();
+  // seaweed mane + tail
+  ctx.strokeStyle = '#2e8a6e'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(20, -38); ctx.quadraticCurveTo(28, -52, 36, -56); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-26, -32); ctx.quadraticCurveTo(-38, -24, -36, -8 + Math.sin(gallop * 0.7) * 3); ctx.stroke();
+  // saddle blanket + saddle
+  ctx.fillStyle = '#2e7d9e'; ctx.fillRect(-13, -40, 26, 13);
+  ctx.fillStyle = '#ffd23e'; ctx.fillRect(-13, -29, 26, 3);
+  ctx.fillStyle = '#6e4a26'; ctx.beginPath(); ctx.ellipse(0, -41, 11, 5, 0, 0, 7); ctx.fill();
+  ctx.restore();
+  if (rider) drawPerson(ctx, sx, sy - 34 * s, s * 1.18, '#e4572e', '#ffd23e', 0, facing);
+}
+
+// A tide-wisp: a drowned lantern-light with a face, trailing cold fire.
+export function drawWisp(ctx, g, sx, sy, s, wisp) {
+  const bob = Math.sin(g.time * 3.1 + wisp.seed) * 5 * s;
+  const glow = ctx.createRadialGradient(sx, sy + bob, 2, sx, sy + bob, 42 * s);
+  glow.addColorStop(0, 'rgba(140,240,255,0.75)');
+  glow.addColorStop(0.45, 'rgba(90,180,255,0.32)');
+  glow.addColorStop(1, 'rgba(90,180,255,0)');
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(sx, sy + bob, 42 * s, 0, 7); ctx.fill();
+  ctx.fillStyle = '#dff6ff';
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - 17 * s + bob);
+  ctx.quadraticCurveTo(sx + 13 * s, sy - 2 * s + bob, sx + 7 * s, sy + 12 * s + bob);
+  ctx.quadraticCurveTo(sx + 3 * s, sy + 6 * s + bob, sx, sy + 15 * s + bob);
+  ctx.quadraticCurveTo(sx - 3 * s, sy + 6 * s + bob, sx - 7 * s, sy + 12 * s + bob);
+  ctx.quadraticCurveTo(sx - 13 * s, sy - 2 * s + bob, sx, sy - 17 * s + bob);
+  ctx.fill();
+  ctx.fillStyle = '#12405e';
+  ctx.beginPath(); ctx.arc(sx - 4.4 * s, sy - 2 * s + bob, 1.9 * s, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(sx + 4.4 * s, sy - 2 * s + bob, 1.9 * s, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(sx, sy + 4.5 * s + bob, 2.4 * s, 3.4 * s, 0, 0, 7); ctx.fill();
+  if (wisp.hp < 2) { // cracked after the first lantern lash
+    ctx.strokeStyle = 'rgba(18,64,94,0.8)'; ctx.lineWidth = 1.6 * s;
+    ctx.beginPath(); ctx.moveTo(sx - 2 * s, sy - 13 * s + bob);
+    ctx.lineTo(sx + 3 * s, sy - 4 * s + bob); ctx.lineTo(sx - 1 * s, sy + 5 * s + bob); ctx.stroke();
+  }
 }
 
 function drawLandmark(ctx, g, lm, sx, sy, s) {
@@ -463,10 +570,52 @@ function drawLandmark(ctx, g, lm, sx, sy, s) {
       ctx.fillStyle = '#fff7e6'; ctx.fillRect(sx - 8 * s, sy - 26 * s, 16 * s, 6 * s);
       break;
     }
+    case 'stable': {
+      // open-front stable: posts, hay roof, hay bales, a trough
+      ctx.fillStyle = '#8a6a44';
+      for (const px of [-38, 38]) ctx.fillRect(sx + px * s - 4 * s, sy - 46 * s, 8 * s, 46 * s);
+      ctx.fillStyle = '#c99a5e'; ctx.fillRect(sx - 44 * s, sy - 40 * s, 88 * s, 40 * s);
+      ctx.strokeStyle = 'rgba(110,74,38,0.55)'; ctx.lineWidth = 1.6 * s;
+      for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(sx - 44 * s, sy - i * 10 * s); ctx.lineTo(sx + 44 * s, sy - i * 10 * s); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(46,30,16,0.82)'; ctx.fillRect(sx - 20 * s, sy - 32 * s, 40 * s, 32 * s);
+      ctx.fillStyle = '#d9a441';
+      ctx.beginPath(); ctx.moveTo(sx - 52 * s, sy - 44 * s); ctx.lineTo(sx, sy - 72 * s);
+      ctx.lineTo(sx + 52 * s, sy - 44 * s); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#b07f2a'; ctx.lineWidth = 2 * s;
+      for (let i = -3; i <= 3; i++) {
+        ctx.beginPath(); ctx.moveTo(sx + i * 13 * s, sy - 46 * s);
+        ctx.lineTo(sx + i * 5 * s, sy - 68 * s); ctx.stroke();
+      }
+      for (const hx of [-30, 26]) { // hay bales
+        ctx.fillStyle = '#f2cf6e'; ctx.beginPath(); ctx.arc(sx + hx * s, sy - 8 * s, 10 * s, 0, 7); ctx.fill();
+        ctx.strokeStyle = '#c9a23e'; ctx.beginPath(); ctx.arc(sx + hx * s, sy - 8 * s, 6 * s, 0, 7); ctx.stroke();
+      }
+      ctx.fillStyle = '#5a7d8c'; ctx.fillRect(sx - 14 * s, sy - 9 * s, 28 * s, 9 * s); // trough
+      ctx.fillStyle = '#8fe3ff'; ctx.fillRect(sx - 14 * s, sy - 9 * s, 28 * s, 3 * s);
+      break;
+    }
+    case 'jetty': {
+      // lantern jetty: plank pier on posts, three paper lanterns on poles
+      ctx.fillStyle = '#8a6a44';
+      for (let i = 0; i < 6; i++) ctx.fillRect(sx - 52 * s + i * 18 * s, sy - 6 * s, 15 * s, 7 * s);
+      for (const px of [-46, -12, 24, 48]) { ctx.fillStyle = '#6e4a26'; ctx.fillRect(sx + px * s, sy - 2 * s, 6 * s, 24 * s); }
+      for (const [px, col] of [[-40, '#ff8fb2'], [0, '#ffd23e'], [40, '#8fe3ff']]) {
+        ctx.strokeStyle = '#5a3d1e'; ctx.lineWidth = 3 * s;
+        ctx.beginPath(); ctx.moveTo(sx + px * s, sy - 6 * s); ctx.lineTo(sx + px * s, sy - 52 * s); ctx.stroke();
+        const flick = 0.85 + 0.15 * Math.sin(t * 5 + px);
+        const lg = ctx.createRadialGradient(sx + px * s, sy - 58 * s, 2, sx + px * s, sy - 58 * s, 34 * s);
+        lg.addColorStop(0, 'rgba(255,220,140,0.8)'); lg.addColorStop(1, 'rgba(255,220,140,0)');
+        ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(sx + px * s, sy - 58 * s, 34 * s, 0, 7); ctx.fill();
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.ellipse(sx + px * s, sy - 58 * s, 9 * s * flick, 11 * s, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = '#7a3a1e'; ctx.fillRect(sx + px * s - 4 * s, sy - 70 * s, 8 * s, 4 * s);
+      }
+      break;
+    }
     default: break;
   }
-  // name plate once discovered (or always for the big silhouettes)
-  if (g.discovered.has(lm.id)) {
+  // name plate once discovered, only when it sits fully on screen
+  if (g.discovered.has(lm.id) && sx > 90 && sx < ctx.canvas.width - 90 && sy > 96) {
     ctx.font = `bold ${Math.max(11, 13 * s)}px system-ui`;
     ctx.textAlign = 'center';
     const w = ctx.measureText(lm.name).width + 16;
@@ -474,6 +623,12 @@ function drawLandmark(ctx, g, lm, sx, sy, s) {
     ctx.beginPath(); ctx.roundRect(sx - w / 2, sy + 8 * s, w, 20, 9); ctx.fill();
     ctx.fillStyle = '#ffe9a8'; ctx.fillText(lm.name, sx, sy + 8 * s + 14);
   }
+}
+
+// Name plates only when fully on screen — no half-labels bleeding off the edge
+// or hiding under the HUD plates at the top.
+function labelVisible(ctx, sx, sy) {
+  return sx > 96 && sx < ctx.canvas.width - 96 && sy > 108 && sy < ctx.canvas.height - 24;
 }
 
 export function drawWorldObjects(ctx, g, W, H, project) {
@@ -514,6 +669,7 @@ export function drawWorldObjects(ctx, g, W, H, project) {
   for (const npc of NPCS) if (near(npc.x, npc.y)) items.push({ y: npc.y, draw: () => {
     const [sx, sy] = project(npc.x, npc.y, heightAt(npc.x, npc.y));
     drawPerson(ctx, sx, sy, g.cam.zoom * 1.05, npc.colour, npc.hat, g.time * 2 + npc.x, 1);
+    if (!labelVisible(ctx, sx, sy)) return;
     const isGiver = g.quest && g.quest.giver === npc.id && !g.questAccepted;
     ctx.font = `bold ${Math.max(11, 12 * g.cam.zoom)}px system-ui`; ctx.textAlign = 'center';
     const label = isGiver ? `! ${npc.name}` : npc.name;
@@ -523,13 +679,48 @@ export function drawWorldObjects(ctx, g, W, H, project) {
     ctx.fillStyle = isGiver ? '#ffe9a8' : '#dff2ff';
     ctx.fillText(label, sx, sy - 74 * g.cam.zoom + 14);
   }});
+  // villagers wandering their home patch, name plates like the quest givers;
+  // a gold ? marks one whose errand you have not taken, ! one ready to reward
+  for (const v of g.villagers) if (near(v.x, v.y)) items.push({ y: v.y, draw: () => {
+    const [sx, sy] = project(v.x, v.y, heightAt(v.x, v.y));
+    drawPerson(ctx, sx, sy, g.cam.zoom * 1.02, v.colour, v.hat, v.walkPhase, v.facing);
+    if (!labelVisible(ctx, sx, sy)) return;
+    const errand = g.errand && g.errand.giver === v.id;
+    const label = `${errand ? (g.errandReady ? '! ' : '◆ ') : g.errandsDone.has(v.id) ? '' : '? '}${v.name}`;
+    ctx.font = `bold ${Math.max(11, 12 * g.cam.zoom)}px system-ui`; ctx.textAlign = 'center';
+    const w = ctx.measureText(label).width + 14;
+    ctx.fillStyle = errand ? 'rgba(122,82,0,0.88)' : 'rgba(10,30,45,0.6)';
+    ctx.beginPath(); ctx.roundRect(sx - w / 2, sy - 72 * g.cam.zoom, w, 19, 9); ctx.fill();
+    ctx.fillStyle = errand ? '#ffe9a8' : '#dff2ff';
+    ctx.fillText(label, sx, sy - 72 * g.cam.zoom + 14);
+  }});
+  // tide-wisps drifting over their haunts
+  for (const wisp of g.wisps) if (wisp.alive && near(wisp.x, wisp.y, 120)) items.push({ y: wisp.y + 2, draw: () => {
+    const h = Math.max(heightAt(wisp.x, wisp.y), g.tide) + 10;
+    const [sx, sy] = project(wisp.x, wisp.y, h);
+    drawWisp(ctx, g, sx, sy, g.cam.zoom * 1.1, wisp);
+  }});
+  // Saltmane the pony (the hero rides in her saddle when mounted)
+  items.push({ y: g.pony.y + 1, draw: () => {
+    const h = Math.max(heightAt(g.pony.x, g.pony.y), g.tide - 2);
+    const [sx, sy] = project(g.pony.x, g.pony.y, h);
+    drawPony(ctx, sx, sy, g.cam.zoom * 1.12, g.pony.facing, g.pony.gallop, g.riding);
+    if (!g.riding && near(g.pony.x, g.pony.y) && labelVisible(ctx, sx, sy)) {
+      ctx.font = `bold ${Math.max(11, 12 * g.cam.zoom)}px system-ui`; ctx.textAlign = 'center';
+      const label = '🐴 Saltmane · H to ride';
+      const w = ctx.measureText(label).width + 14;
+      ctx.fillStyle = 'rgba(10,30,45,0.66)';
+      ctx.beginPath(); ctx.roundRect(sx - w / 2, sy - 88 * g.cam.zoom, w, 19, 9); ctx.fill();
+      ctx.fillStyle = '#ffe9a8'; ctx.fillText(label, sx, sy - 88 * g.cam.zoom + 14);
+    }
+  }});
   // boat (with the player aboard when sailing)
   items.push({ y: g.boat.y, draw: () => {
     const [sx, sy] = project(g.boat.x, g.boat.y, g.tide);
     drawBoat(ctx, g, sx, sy, g.cam.zoom * 1.15, g.boat.angle);
     if (g.sailing) drawPerson(ctx, sx - 8 * g.cam.zoom, sy - 2, g.cam.zoom * 1.05, '#e4572e', '#ffd23e', 0, Math.cos(g.boat.angle) < 0 ? -1 : 1);
   }});
-  if (!g.sailing) items.push({ y: g.player.y + 1, draw: () => {
+  if (!g.sailing && !g.riding) items.push({ y: g.player.y + 1, draw: () => {
     const h = Math.max(heightAt(g.player.x, g.player.y), g.tide - 2);
     const [sx, sy] = project(g.player.x, g.player.y, h);
     // selection ring so the hero reads at thumbnail size
@@ -539,19 +730,107 @@ export function drawWorldObjects(ctx, g, W, H, project) {
   }});
   items.sort((a, b) => a.y - b.y);
   for (const it of items) it.draw();
+  // lantern lash arc (J): a swing of light that disperses tide-wisps
+  if (g.time - g.lashAt < 0.28 && !g.sailing) {
+    const p = g.player;
+    const h = Math.max(heightAt(p.x, p.y), g.tide - 2);
+    const [sx, sy] = project(p.x, p.y, h);
+    const a = (g.time - g.lashAt) / 0.28;
+    const r = (46 + a * 46) * g.cam.zoom;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255,214,110,${0.95 * (1 - a)})`;
+    ctx.lineWidth = 7 * g.cam.zoom; ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(255,190,60,0.9)'; ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.arc(sx, sy - 26 * g.cam.zoom, r, -0.4 - a * 1.6, 1.5 - a * 1.6);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
-export function drawWeather(ctx, g, W, H) {
-  if (g.storm <= 0) return;
-  ctx.fillStyle = 'rgba(30,45,65,0.28)'; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = 'rgba(200,230,255,0.55)'; ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  for (let i = 0; i < 130; i++) {
-    const x = ((i * 173 + g.time * 620) % (W + 60)) - 30;
-    const y = ((i * 291 + g.time * 880) % (H + 40)) - 20;
-    ctx.moveTo(x, y); ctx.lineTo(x - 9, y + 17);
+// Night falls over the whole coast, but lanterns push it back: the hero's,
+// villagers', house windows, the lighthouse and the bell all glow.
+export function drawNight(ctx, g, W, H, project) {
+  const nf = nightFactor(g.dayPhase);
+  if (nf <= 0.02) return;
+  ctx.fillStyle = `rgba(10,18,48,${0.52 * nf})`;
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const lantern = (x, y, h, r, strength) => {
+    const [sx, sy] = project(x, y, h);
+    if (sx < -r || sx > W + r || sy < -r || sy > H + r) return;
+    const grad = ctx.createRadialGradient(sx, sy, 2, sx, sy, r);
+    grad.addColorStop(0, `rgba(255,205,110,${strength * nf})`);
+    grad.addColorStop(1, 'rgba(255,205,110,0)');
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fill();
+  };
+  const hero = g.sailing ? g.boat : g.player;
+  lantern(hero.x, hero.y, Math.max(heightAt(hero.x, hero.y), g.tide) + 14, 165 * g.cam.zoom, 0.3);
+  for (const npc of NPCS) lantern(npc.x, npc.y, heightAt(npc.x, npc.y) + 12, 80 * g.cam.zoom, 0.22);
+  for (const v of g.villagers) lantern(v.x, v.y, heightAt(v.x, v.y) + 12, 68 * g.cam.zoom, 0.2);
+  for (const hs of HOUSES) lantern(hs.x, hs.y, hs.h + 10, 90 * g.cam.zoom, 0.2);
+  for (const lm of LANDMARKS) {
+    if (lm.kind === 'lighthouse' || lm.kind === 'bell' || lm.kind === 'jetty') {
+      lantern(lm.x, lm.y, Math.max(heightAt(lm.x, lm.y), g.tide) + 30, 185 * g.cam.zoom, 0.24);
+    }
   }
-  ctx.stroke();
+  // fireflies over the marsh and meadows
+  for (let i = 0; i < 26; i++) {
+    const fx = g.cam.x + Math.sin(i * 37.7 + g.time * 0.35) * 620;
+    const fy = g.cam.y + Math.cos(i * 53.1 + g.time * 0.27) * 420;
+    if (heightAt(fx, fy) < g.tide) continue;
+    const [sx, sy] = project(fx, fy, heightAt(fx, fy) + 8 + Math.sin(g.time * 2 + i) * 3);
+    ctx.fillStyle = `rgba(220,255,150,${nf * (0.35 + 0.4 * Math.abs(Math.sin(g.time * 2.4 + i * 1.9)))})`;
+    ctx.beginPath(); ctx.arc(sx, sy, 2.2, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Weather variety: calm, sea breeze (faster sailing), rain, sea fog, and the
+// storm that overrides them all. g.weather rotates on a timer in main.js.
+export function drawWeather(ctx, g, W, H) {
+  if (g.storm > 0) {
+    ctx.fillStyle = 'rgba(30,45,65,0.28)'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(200,230,255,0.55)'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < 130; i++) {
+      const x = ((i * 173 + g.time * 620) % (W + 60)) - 30;
+      const y = ((i * 291 + g.time * 880) % (H + 40)) - 20;
+      ctx.moveTo(x, y); ctx.lineTo(x - 9, y + 17);
+    }
+    ctx.stroke();
+    return;
+  }
+  if (g.weather === 'rain') {
+    ctx.fillStyle = 'rgba(40,60,85,0.16)'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(190,225,255,0.45)'; ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let i = 0; i < 90; i++) {
+      const x = ((i * 173 + g.time * 260) % (W + 40)) - 20;
+      const y = ((i * 291 + g.time * 640) % (H + 30)) - 15;
+      ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 13);
+    }
+    ctx.stroke();
+  } else if (g.weather === 'fog') {
+    for (let i = 0; i < 6; i++) {
+      const fy = H * (0.32 + i * 0.11) + Math.sin(g.time * 0.22 + i * 1.7) * 16;
+      const grad = ctx.createLinearGradient(0, fy - 42, 0, fy + 42);
+      grad.addColorStop(0, 'rgba(235,245,250,0)');
+      grad.addColorStop(0.5, 'rgba(235,245,250,0.34)');
+      grad.addColorStop(1, 'rgba(235,245,250,0)');
+      ctx.fillStyle = grad; ctx.fillRect(0, fy - 42, W, 84);
+    }
+  } else if (g.weather === 'breeze') {
+    // visible wind streaks racing over the water
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (let i = 0; i < 14; i++) {
+      const x = ((i * 211 + g.time * 340) % (W + 180)) - 90;
+      const y = H * 0.42 + ((i * 97) % (H * 0.5));
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + 34, y - 6, x + 68, y); ctx.stroke();
+    }
+  }
 }
 
 export { distToRoad };

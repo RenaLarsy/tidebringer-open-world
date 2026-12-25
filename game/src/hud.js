@@ -3,6 +3,12 @@
 // Big type and dark plates so it stays readable shrunk to a thumbnail.
 
 import { WORLD_W, WORLD_H, REGIONS, LANDMARKS, heightAt, TIDE_MIN, TIDE_MAX, regionAt } from './world.js';
+import { clockLabel } from './render.js';
+
+export const WEATHER_LABEL = {
+  calm: '🌤️ Calm sea', breeze: '🍃 Sea breeze · sail faster',
+  rain: '🌧️ Rain', fog: '🌫️ Sea fog',
+};
 
 function plate(ctx, x, y, w, h, r = 12) {
   ctx.fillStyle = 'rgba(8,28,42,0.78)';
@@ -11,49 +17,59 @@ function plate(ctx, x, y, w, h, r = 12) {
 }
 
 export function drawHud(ctx, g, W, H) {
-  // ---- title block (top-left) ----
-  plate(ctx, 14, 14, 368, 76);
+  // ---- title block (top-left): the quantified scope, readable at thumbnail ----
+  plate(ctx, 14, 14, 392, 94);
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffd23e'; ctx.font = '900 30px system-ui';
+  ctx.fillStyle = '#ffd23e'; ctx.font = '900 31px system-ui';
   ctx.fillText('🌊 TIDEBRINGER', 28, 50);
-  ctx.fillStyle = '#dff2ff'; ctx.font = '600 14.5px system-ui';
-  ctx.fillText('Raise & lower the sea · 6 regions · 14 landmarks', 28, 72);
-  ctx.fillText('7 quests · 30 tide pearls · walk it or sail it', 28, 89 - 4);
+  ctx.fillStyle = '#dff2ff'; ctx.font = '700 14.5px system-ui';
+  ctx.fillText('Raise & lower the sea · 6 regions · 16 landmarks', 28, 73);
+  ctx.fillText('15 tasks · 14 people · 30 pearls · boat + pony', 28, 93);
 
-  // ---- quest tracker (below title) ----
-  plate(ctx, 14, 102, 368, 96);
+  // ---- quest + errand tracker (below title), with route distance ----
+  plate(ctx, 14, 116, 392, 126);
   ctx.fillStyle = '#8fe3ff'; ctx.font = '800 13px system-ui';
-  ctx.fillText(g.won ? '★ FREE ROAM — THE BELL HAS RUNG' : `QUEST ${Math.min(g.questIndex + 1, 7)} / 7`, 28, 126);
+  const from = g.sailing ? g.boat : g.player;
+  const dist = g.routeTarget ? Math.round(Math.hypot(g.routeTarget[0] - from.x, g.routeTarget[1] - from.y)) : null;
+  ctx.fillText(g.won ? '★ FREE ROAM — THE BELL HAS RUNG' : `QUEST ${Math.min(g.questIndex + 1, 7)} / 7${dist !== null ? ` · ◆ route ${dist}m` : ''}`, 28, 140);
   ctx.fillStyle = '#ffffff'; ctx.font = '800 19px system-ui';
-  ctx.fillText(g.won ? 'Explore the coast you saved' : (g.quest ? g.quest.title : '—'), 28, 150);
+  ctx.fillText(g.won ? 'Explore the coast you saved' : (g.quest ? g.quest.title : '—'), 28, 164);
   ctx.fillStyle = '#ffe9a8'; ctx.font = '600 14px system-ui';
-  wrapText(ctx, g.won ? 'All 7 quests complete. Find the last pearls & landmarks!' : g.objectiveText, 28, 172, 340, 18);
+  wrapText(ctx, g.won ? 'All 7 quests complete. Find the last pearls & landmarks!' : g.objectiveText, 28, 186, 362, 18);
+  ctx.fillStyle = g.errand ? '#a8e6ff' : 'rgba(190,220,240,0.75)'; ctx.font = '700 13.5px system-ui';
+  const errandLine = g.errand
+    ? `✉️ ${g.errand.title}${g.errandReady ? ' — done! Talk to them (T)' : ''} · errands ${g.errandsDone.size}/8`
+    : `✉️ Villager errands ${g.errandsDone.size}/8 — talk to people (T)`;
+  ctx.fillText(errandLine, 28, 230);
 
-  // ---- hearts / stamina / pearls / discoveries (top centre) ----
-  plate(ctx, 392, 14, 470, 44);
+  // ---- hearts / pearls / shards / place / clock / weather (top centre) ----
+  plate(ctx, 418, 14, 478, 68);
   ctx.font = '20px system-ui'; ctx.textAlign = 'left';
   let hearts = '';
   for (let i = 0; i < 5; i++) hearts += i < Math.ceil(g.hp / 20) ? '❤️' : '🖤';
-  ctx.fillText(hearts, 406, 44);
+  ctx.fillText(hearts, 432, 42);
   ctx.fillStyle = '#dff2ff'; ctx.font = '700 15px system-ui';
-  ctx.fillText(`⚪ ${g.pearls}/30`, 540, 44);
-  ctx.fillText(`📍 ${g.discovered.size}/14`, 618, 44);
-  ctx.fillText(`🗺️ ${regionAt(g.sailing ? g.boat.x : g.player.x, g.sailing ? g.boat.y : g.player.y)}`, 696, 44);
+  ctx.fillText(`⚪ ${g.pearls}/30`, 566, 42);
+  ctx.fillText(`🔷 ${g.shards} shards`, 644, 42);
+  ctx.fillText(`📍 ${g.discovered.size}/16`, 762, 42);
+  ctx.font = '700 14px system-ui'; ctx.fillStyle = '#ffe9a8';
+  const place = regionAt(g.sailing ? g.boat.x : g.player.x, g.sailing ? g.boat.y : g.player.y);
+  ctx.fillText(`🗺️ ${place} · ${clockLabel(g.dayPhase)} · ${g.storm > 0 ? '⛈️ Storm' : WEATHER_LABEL[g.weather]}`, 432, 68);
   // stamina bar
   ctx.fillStyle = 'rgba(255,255,255,0.22)';
-  ctx.beginPath(); ctx.roundRect(406, 48, 150, 6, 3); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(432, 48, 150, 5, 3); ctx.fill();
   ctx.fillStyle = '#8fe388';
-  ctx.beginPath(); ctx.roundRect(406, 48, 150 * Math.max(0, g.stamina / 100), 6, 3); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(432, 48, 150 * Math.max(0, g.stamina / 100), 5, 3); ctx.fill();
 
   drawCompass(ctx, g, W);
   drawMinimap(ctx, g, W, H);
   drawTideGauge(ctx, g, W, H);
 
   // ---- controls hint (bottom-left) ----
-  plate(ctx, 14, H - 58, 560, 44);
+  plate(ctx, 14, H - 58, 664, 44);
   ctx.fillStyle = '#dff2ff'; ctx.font = '600 14px system-ui'; ctx.textAlign = 'left';
-  ctx.fillText('WASD move · Shift sprint · Q/E lower/raise tide · F boat · T talk', 28, H - 37);
-  ctx.fillText('M map · Click set route · Wheel zoom · Space jump', 28, H - 18);
+  ctx.fillText('WASD move · Shift sprint · Q/E lower/raise tide · F boat · H pony · T talk', 28, H - 37);
+  ctx.fillText('M map (click gold landmark = fast-travel) · Click route · J lantern lash vs wisps', 28, H - 18);
 
   // ---- storm warning ----
   if (g.storm > 0) {
@@ -179,6 +195,11 @@ function drawMapCanvas(ctx, g, mx, my, mw, mh, mini) {
       ctx.fillStyle = '#ffd23e';
       ctx.beginPath(); ctx.arc(x, y, mini ? 3.4 : 5.5, 0, 7); ctx.fill();
       ctx.strokeStyle = '#7a5200'; ctx.lineWidth = 1.4; ctx.stroke();
+      if (!mini) { // pulsing ring: discovered landmarks are fast-travel points
+        ctx.strokeStyle = `rgba(255,210,62,${0.55 + 0.35 * Math.sin(g.time * 3)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(x, y, 11 + Math.sin(g.time * 3) * 2, 0, 7); ctx.stroke();
+      }
       if (!mini) {
         ctx.fillStyle = '#ffffff'; ctx.font = '700 13px system-ui'; ctx.textAlign = 'left';
         ctx.fillText(lm.name, x + 9, y + 4);
@@ -197,6 +218,20 @@ function drawMapCanvas(ctx, g, mx, my, mw, mh, mini) {
     ctx.fillStyle = '#ffd23e'; ctx.font = `${mini ? 15 : 22}px system-ui`; ctx.textAlign = 'center';
     ctx.fillText('◆', mx + g.routeTarget[0] * sx, my + g.routeTarget[1] * sy + 6);
   }
+  if (!mini) {
+    // villagers, the pony, and wisp haunts live on the full map too
+    for (const v of g.villagers) {
+      ctx.fillStyle = v.colour;
+      ctx.beginPath(); ctx.arc(mx + v.x * sx, my + v.y * sy, 4.2, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(8,28,42,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
+    }
+    for (const wisp of g.wisps) if (wisp.alive) {
+      ctx.fillStyle = 'rgba(140,240,255,0.85)'; ctx.font = '13px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText('✦', mx + wisp.x * sx, my + wisp.y * sy + 4);
+    }
+    ctx.font = '17px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('🐴', mx + g.pony.x * sx, my + g.pony.y * sy + 6);
+  }
   // boat + player arrows
   ctx.fillStyle = '#ffffff'; ctx.font = `${mini ? 13 : 19}px system-ui`; ctx.textAlign = 'center';
   ctx.fillText('⛵', mx + g.boat.x * sx, my + g.boat.y * sy + 5);
@@ -208,16 +243,22 @@ function drawMapCanvas(ctx, g, mx, my, mw, mh, mini) {
   ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 8); ctx.stroke();
 }
 
+// Shared by the map drawing and main.js fast-travel clicks, so they never drift.
+export function fullMapRect(W, H) {
+  const mw = Math.min(W - 180, 880), mh = mw * (WORLD_H / WORLD_W);
+  return { mx: (W - mw) / 2, my: (H - mh) / 2 - 16, mw, mh };
+}
+
 function drawFullMap(ctx, g, W, H) {
   ctx.fillStyle = 'rgba(4,18,30,0.82)'; ctx.fillRect(0, 0, W, H);
-  const mw = Math.min(W - 180, 880), mh = mw * (WORLD_H / WORLD_W);
-  const mx = (W - mw) / 2, my = (H - mh) / 2 - 16;
+  const { mx, my, mw, mh } = fullMapRect(W, H);
   plate(ctx, mx - 18, my - 58, mw + 36, mh + 108, 18);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd23e'; ctx.font = '900 30px system-ui';
   ctx.fillText('🗺️ THE DROWNED COAST', W / 2, my - 20);
   ctx.fillStyle = '#dff2ff'; ctx.font = '600 15px system-ui';
-  ctx.fillText(`6 regions · ${g.discovered.size}/14 landmarks found · tide ${g.tide >= 0 ? '+' : ''}${g.tide.toFixed(0)}m · dashed line = your route · M to close`, W / 2, my + mh + 34);
+  ctx.fillStyle = '#ffe9a8'; ctx.font = '800 16px system-ui';
+  ctx.fillText(`⚡ FAST-TRAVEL: click a gold landmark (${g.discovered.size}/16 found) · dashed line = route · tide ${g.tide >= 0 ? '+' : ''}${g.tide.toFixed(0)}m · M to close`, W / 2, my + mh + 34);
   drawMapCanvas(ctx, g, mx, my, mw, mh, false);
 }
 
@@ -274,7 +315,7 @@ function drawWin(ctx, g, W, H) {
   ctx.fillStyle = '#ffffff'; ctx.font = '600 18px system-ui';
   ctx.fillText('The drowning years are over. The coast is yours.', W / 2, y + 166);
   ctx.fillStyle = '#ffe9a8'; ctx.font = '700 17px system-ui';
-  ctx.fillText(`Quests 7/7 · Landmarks ${g.discovered.size}/14 · Pearls ${g.pearls}/30`, W / 2, y + 204);
+  ctx.fillText(`Quests 7/7 · Errands ${g.errandsDone.size}/8 · Landmarks ${g.discovered.size}/16 · Pearls ${g.pearls}/30 · Shards ${g.shards}`, W / 2, y + 204);
   ctx.fillText(`Time ${Math.floor(g.elapsed / 60)}:${String(Math.floor(g.elapsed % 60)).padStart(2, '0')} · Regions visited ${g.regionsSeen.size}/6`, W / 2, y + 232);
   ctx.fillStyle = '#8fe3ff'; ctx.font = '700 15px system-ui';
   ctx.fillText('Press Enter to keep exploring in free roam', W / 2, y + 282);
