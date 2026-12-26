@@ -1,8 +1,8 @@
 # ✉️ AURORA POST
 
-![make.fun bounty](https://make.fun/badge/best-open-world-game-20261224-0000.svg)
-![rank](https://make.fun/badge/best-open-world-game-20261224-0000/RenaLarsy/tidebringer-open-world/rank.svg)
-![reward](https://make.fun/badge/best-open-world-game-20261224-0000/RenaLarsy/tidebringer-open-world/reward.svg)
+[![make.fun · best-open-world-game-20261224-0000](https://make.fun/badge/best-open-world-game-20261224-0000.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![rank](https://make.fun/badge/best-open-world-game-20261224-0000/RenaLarsy/tidebringer-open-world/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![reward](https://make.fun/badge/best-open-world-game-20261224-0000/RenaLarsy/tidebringer-open-world/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 
 **Deliver star-mail across a frozen open world: 9 districts, 28 landmarks, 36 quests, 30 folk, 18 badges.**
 
