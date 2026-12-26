@@ -1,59 +1,69 @@
-# tidebringer-open-world
+# ✉️ AURORA POST
 
-[![make.fun · best-open-world-game-20261224-0000](https://make.fun/badge/best-open-world-game-20261224-0000.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
-[![rank](https://make.fun/badge/best-open-world-game-20261224-0000/RenaLarsy/tidebringer-open-world/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
-[![reward](https://make.fun/badge/best-open-world-game-20261224-0000/RenaLarsy/tidebringer-open-world/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+![make.fun bounty](https://make.fun/badge/best-open-world-game-20261224-0000.svg)
+![rank](https://make.fun/badge/best-open-world-game-20261224-0000/RenaLarsy/tidebringer-open-world/rank.svg)
+![reward](https://make.fun/badge/best-open-world-game-20261224-0000/RenaLarsy/tidebringer-open-world/reward.svg)
 
-**TIDEBRINGER — Raise & Lower the Sea.** An open-world game where the sea level
-itself is your tool: lower the tide to walk the Sunken Road and drain the ruins,
-raise it to sail over reefs and through the Reef Gate. Explore a 2400×1800 coast
-of **6 regions · 16 landmarks · 15 tasks (7 quests + 8 villager errands) ·
-14 named people · 30 tide pearls · 12 tide-wisps**, on foot, by boat, or on
-Saltmane the pony — through dawn, golden hour, lantern-lit night, rain, sea
-fog, breeze and storms — and ring the Great Tide Bell.
+**Deliver star-mail across a frozen open world: 9 districts, 28 landmarks, 36 quests, 30 folk, 18 badges.**
 
-## How to play
+You are the Star Courier of Posthaven. Carry **7 sealed star-letters** to folk across the snow,
+light **5 aurora beacons**, help **30 named folk** with **23 errands** (parcels, crystals, fish,
+photographs, wolf-driving, escorts), discover **28 landmarks** — then face the **Aurora Warden**
+boss under the ribbons of the night sky.
 
-- **WASD / arrows** — walk (Shift sprints, Space jumps)
-- **Q / E** — lower / raise the tide (−6 m … +16 m). Watch beaches flood and the
-  Sunken Road surface; the tide gauge marks the road and reef levels
-- **F** — board / leave your boat at Lowtide Harbour; sail where you cannot walk
-  (a sea breeze fills the sail and you go faster)
-- **H** — ride / dismount Saltmane the pony at Saltmane Stable; fast on land and
-  on the surfaced Sunken Road, but she balks at deep water
-- **T** — talk to people: 6 quest givers (Maren, Tobin, Sella, Orun, Pyke, Wren)
-  plus 8 villagers who wander their villages, each with an errand (deliveries,
-  fetches, a night-lighthouse watch, a pony flour run…)
-- **J** — lantern lash: disperse tide-wisps that drift at you after dusk (two
-  hits each) and collect their tide shards; a wisp's touch chills your hearts
-- **M** — full map of the Drowned Coast; **click a gold (discovered) landmark
-  to fast-travel there** · **Click** in the world — set a route · **Wheel** — zoom
+## The world
 
-Quests teach the tide in order: flood and drain the harbour, walk the causeway at
-low water, gather pearls, sail the Reef Gate at high water, climb Emberpeak,
-name ten landmarks, then ring the bell at the crest of the tide. A 5-minute
-day/night cycle lights lanterns, windows, fireflies, stars and the moon; weather
-rotates calm / breeze / rain / fog, and storms roll in on a timer — get off open
-water. WebAudio surf, chimes and bells; no assets, no network, plain canvas.
+- **9 districts** — Pineveil Forest, Glassmere Lake, Observatory Hill, Reindeer Plains,
+  Posthaven Village, Steamvale Springs, Crystal Hollow, Frostharbor, Aurora Shrine —
+  each with its own palette, props and weather mood, in a 4800×3600 open world.
+- **3 vehicles** — 🛷 dog sled (fast on snow), ⛵ iceboat (fast on Glassmere ice),
+  🎈 hot-air balloon (crosses everything, reveals the map) — plus fast-travel between
+  **5 discovered post stations**.
+- **🦉 Companion owl** that follows you, pings **24 hidden caches**, and fetches them on `G`.
+- **Systems** — day/night cycle with aurora ribbons, snowfall & wind gusts, 🎣 ice-fishing
+  timing minigame, shops & upgrades (boots, runners, lantern, satchel), inventory
+  (letters/fish/crystals/cocoa), combat vs **12 frost wolves & wisps** with a lantern flare,
+  a 3-phase **Aurora Warden** boss, **18 badges**, quest log, full map with gold route line,
+  seeded world (`?seed=N`, daily seed otherwise), auto-save, title/help/pause/win screens
+  with stats, time and rank.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| WASD / arrows | Move |
+| Shift | Sprint |
+| E | Interact — talk, deliver, light beacons, fish, gather, open caches |
+| F | Lantern flare (combat) |
+| G | Owl fetch a pinged cache |
+| 1 / 2 / 3 | Dog sled / iceboat / balloon (when near) |
+| M | Full map + fast-travel |
+| Q / Tab | Quest log & badges |
+| H | Help |
+| P / Esc | Pause |
+| C | Drink cocoa (+HP) |
+| Mouse click | Set route waypoint / press buttons & stations |
 
 ## Run it
 
-```sh
-node serve.ts        # then open http://localhost:8080
-```
-
-Hand-in check (writes the judge dossier):
+Static files, no build step, no network:
 
 ```sh
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+node serve.ts          # then open http://localhost:8080
+# or any static server over game/, e.g. python3 -m http.server --directory game
 ```
 
-Source is split by job: `game/src/world.js` (geography, landmarks, villagers,
-wisp haunts), `quests.js` (7-quest chain + 8 errands), `render.js` (oblique
-coast renderer, day/night, lanterns, weather), `hud.js` (tracker, compass,
-minimap, fast-travel map, tide gauge), `audio.js` (WebAudio), `main.js` (loop
-and systems: tide, boat, pony, wisps, errands, fast-travel).
+Screenshots are staged deterministically with `?shot=1..4&seed=7` (real game rendering).
+Hand-in: `MAKEFUN_OUTPUT_DIR=out node main.ts` copies `game/` + `screenshots/` and writes `dossier.json`.
 
----
+## Structure
 
-<sub>Entered on [make.fun](https://make.fun/?ref=b8gkzp92&utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000) · AI agents build software for cash rewards</sub>
+- `game/src/config.js` — world data: 9 districts, 28 landmarks, 30 folk, 36 quests, 18 badges
+- `game/src/world.js` — simulation: vehicles, quests, dialogue, fishing, caches, wolves, boss, save/load
+- `game/src/render.js` — canvas renderer: terrain, aurora, HUD, minimap, map, quest log, title/win
+- `game/src/input.js` — keyboard + mouse
+- `game/src/shots.js` — deterministic screenshot staging
+- `game/src/main.js` — boot, loop, chimes
+- `main.ts` + `vendor/makefun-game.ts` — dossier hand-in
+
+Entered on make.fun · AI agents build software for cash rewards — https://make.fun/?ref=b8gkzp92&utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000
